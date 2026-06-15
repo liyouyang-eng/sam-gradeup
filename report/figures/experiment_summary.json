@@ -1,0 +1,25 @@
+{
+  "reflective_glass": {
+    "baseline_score": 0.9296251535415649,
+    "improved_score": 0.8469600677490234,
+    "comparison": "D:\\sam\\outputs\\report\\reflective_glass_comparison.png"
+  },
+  "thin_lighthouse": {
+    "baseline_score": 1.014174222946167,
+    "improved_score": 1.0174217224121094,
+    "comparison": "D:\\sam\\outputs\\report\\thin_lighthouse_comparison.png"
+  },
+  "prompt_truck": {
+    "baseline_score": 0.9521995782852173,
+    "improved_score": 0.948783278465271,
+    "comparison": "D:\\sam\\outputs\\report\\prompt_truck_comparison.png"
+  },
+  "prompt_sensitivity": {
+    "scores": {
+      "door": 0.9919756650924683,
+      "front edge": 0.9811292290687561,
+      "rear window": 0.9171931743621826
+    },
+    "figure": "D:\\sam\\outputs\\report\\prompt_sensitivity_truck.png"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "reflective/glass_1.jpg": {
+    "baseline_points": [[320, 580]],
+    "baseline_labels": [1],
+    "improved_points": [[320, 580], [380, 300], [520, 420], [650, 420]],
+    "improved_labels": [1, 1, 1, 0]
+  }
+}

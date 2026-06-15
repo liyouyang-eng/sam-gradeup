@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Model weights are large and should be downloaded separately.
+weights/
+*.pth
+*.pt
+
+# Local generated outputs can be regenerated.
+outputs/baseline/
+outputs/improved/
+outputs/comparison/
+
+# Editor and OS files.
+.DS_Store
+Thumbs.db
+.vscode/

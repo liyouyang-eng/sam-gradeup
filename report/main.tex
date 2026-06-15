@@ -1,0 +1,169 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=0.75in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+
+\graphicspath{{figures/}}
+
+\title{Failure Analysis and Lightweight Improvement of Segment Anything on CPU}
+\author{
+Name: \textbf{TODO: Your Name} \\
+Student ID: \textbf{TODO: Your Student ID} \\
+Department/Major: \textbf{TODO: Your Department or Major} \\
+Laboratory: \textbf{TODO: Your Laboratory} \\
+Research Topic: \textbf{TODO: Your Research Topic}
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Basic Information}
+The target paper is \textit{Segment Anything} by Kirillov et al., accepted to ICCV 2023~\cite{kirillov2023segment}. This report focuses on running the official Segment Anything Model (SAM) in a CPU-only environment, identifying practical failure conditions, and testing a lightweight improvement based on prompt design and post-processing.
+
+\section{Paper Summary}
+SAM is a promptable image segmentation foundation model. Instead of training a separate model for each category, SAM receives prompts such as points, boxes, or masks and predicts object masks. The paper contributes three main components: a promptable segmentation task, a model architecture that combines an image encoder, prompt encoder, and mask decoder, and the SA-1B dataset, a large-scale mask dataset used for training.
+
+The central advantage of SAM is its generality. A user can click on an object in a new image and obtain a segmentation mask without category-specific fine-tuning. However, this generality also means that the model must infer the user's intention from limited prompts, which can become unreliable for ambiguous objects, weak boundaries, reflective materials, or prompts near object edges.
+
+\section{Method Understanding}
+In the official implementation, the image is first processed by a ViT-based image encoder. The prompt encoder embeds sparse prompts such as points and dense prompts such as masks. The mask decoder then predicts multiple candidate masks and confidence scores. In this experiment I used the ViT-B checkpoint and selected the candidate mask with the highest SAM score.
+
+The baseline setting is intentionally simple:
+\begin{itemize}[leftmargin=*]
+  \item one positive point prompt,
+  \item \texttt{multimask\_output=True},
+  \item highest-score mask selection,
+  \item no post-processing.
+\end{itemize}
+
+This setting is useful for studying failure cases because it exposes the ambiguity of single-point interaction.
+
+\section{Execution Environment}
+\begin{table}[h]
+\centering
+\caption{Experimental environment.}
+\begin{tabular}{ll}
+\toprule
+Item & Setting \\
+\midrule
+Operating system & Windows, local machine \\
+Environment & Conda environment named \texttt{sam} \\
+Device & CPU only \\
+Model & Official SAM ViT-B \\
+Checkpoint & \texttt{D:/sam/weights/sam\_vit\_b\_01ec64.pth} \\
+Main libraries & PyTorch, OpenCV, NumPy, Matplotlib \\
+Code location & \texttt{D:/sam/scripts} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Failure Case Analysis}
+\subsection{Failure Type 1: Transparent and Reflective Objects}
+Transparent objects are difficult because their boundaries are not defined only by object shape. Reflections, background texture, and internal edges can look stronger than the true outer contour. In Fig.~\ref{fig:reflective}, a single point on a transparent rectangular container produces a mask that covers only part of the visible object. This indicates that SAM can stop at an internal visual boundary or a local high-contrast region.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{reflective_glass_comparison.png}
+\caption{Transparent/reflective object case. The single-point baseline captures only part of the transparent container. Multiple points encourage a more complete mask, although the object remains challenging because of weak boundaries and occlusion.}
+\label{fig:reflective}
+\end{figure}
+
+The observed failure is not caused by insufficient image resolution alone. The problem is semantic ambiguity: the prompt does not fully specify which transparent surface is intended, and the visible object edges overlap with the spoon, cloth, and another glass object.
+
+\subsection{Failure Type 2: Prompt Sensitivity}
+The same image can produce very different masks depending on where the user clicks. Fig.~\ref{fig:sensitivity} shows three point locations on or near the truck. Points near the lower boundary are interpreted as road/background, while a point on a window expands to the vehicle region. This demonstrates that a single point does not always contain enough information about the user's intended object.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{prompt_sensitivity_truck.png}
+\caption{Prompt sensitivity. Small changes in point position lead to different masks: lower-boundary points may select the road, while a window point selects the truck.}
+\label{fig:sensitivity}
+\end{figure}
+
+\subsection{Additional Observation: Thin or Complex Structures}
+Thin structures and objects with holes are also difficult. In the arch/lighthouse example, the target contains narrow columns, holes, and strong sky/background contrast. The model can assign high confidence even when the mask is not aligned with the user's intended thin structure. This is important because the SAM score measures the model's confidence, not the correctness of the user's intended object.
+
+\section{Improvement}
+I implemented a lightweight improvement that does not require training:
+\begin{itemize}[leftmargin=*]
+  \item use multiple positive points on different parts of the intended object,
+  \item optionally add a negative point on nearby background,
+  \item apply morphological closing and opening,
+  \item remove small connected components.
+\end{itemize}
+
+The post-processing function converts the binary mask to an 8-bit image, applies OpenCV morphology, runs connected-component analysis, and keeps only components above a minimum area threshold. This reduces fragmented regions and small isolated mask pieces.
+
+\section{Before/After Comparison}
+Fig.~\ref{fig:truck} shows the clearest improvement. The baseline single-point prompt selects only the truck door, because that local region forms a coherent object-like part. With multiple positive points distributed across the vehicle body and one negative point above the truck, the improved method captures a much larger portion of the intended object.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{prompt_truck_comparison.png}
+\caption{Before/after comparison on the truck. The baseline single point segments a local part, while multi-point prompting better communicates that the target is the whole vehicle.}
+\label{fig:truck}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{SAM scores for selected experiments. These scores are model confidence values and do not always match human judgment.}
+\begin{tabular}{lcc}
+\toprule
+Case & Baseline score & Improved score \\
+\midrule
+Transparent container & 0.930 & 0.847 \\
+Truck & 0.952 & 0.949 \\
+Thin/complex structure & 1.014 & 1.017 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+An important observation is that the improved mask can have a lower SAM score while being closer to the user's intention. This supports the idea that the built-in score should not be treated as a full evaluation metric.
+
+\section{Limitations}
+The improvement is simple and useful, but it has several limitations. First, it requires manually selected points, so the result depends on the user's skill. Second, morphology can remove valid small parts or connect regions that should remain separate. Third, negative points can help suppress leakage, but a poorly placed negative point can also remove part of the target. Finally, without ground-truth masks, this report mainly uses qualitative visual comparison rather than quantitative IoU.
+
+\section{Use of Generative AI}
+Generative AI was used as a programming and writing assistant. The main uses were:
+\begin{itemize}[leftmargin=*]
+  \item organizing the experiment scripts,
+  \item debugging CPU-only execution in the Conda environment,
+  \item drafting the LaTeX report structure,
+  \item summarizing failure cases and improvement ideas.
+\end{itemize}
+
+The experimental choices, visual inspection of masks, prompt-point selection, and final judgment of whether a figure supports the claim should be checked and revised by the student before submission. No AI-generated text should be submitted blindly without personal review.
+
+\section{Discussion}
+This experiment suggests that SAM is powerful but not intention-aware. When the object boundary is visually ambiguous, especially for transparent objects or points near object edges, the model may produce a confident but unintended mask. Multi-point prompting is a practical improvement because it gives SAM more information about object extent. Post-processing further improves visual cleanliness for fragmented masks.
+
+For future work, a more reliable system could include an interactive prompt UI, automatic warning when different prompts produce inconsistent masks, and optional box prompts for transparent or thin objects. Quantitative evaluation with manually annotated masks would also make the analysis stronger.
+
+\section*{Source Code}
+The implementation files are located in:
+\begin{itemize}[leftmargin=*]
+  \item \texttt{D:/sam/scripts/run\_baseline.py}
+  \item \texttt{D:/sam/scripts/run\_improved.py}
+  \item \texttt{D:/sam/scripts/make\_comparison.py}
+  \item \texttt{D:/sam/scripts/report\_experiments.py}
+\end{itemize}
+GitHub URL: \textbf{TODO: add your repository URL}.
+
+\begin{thebibliography}{1}
+\bibitem{kirillov2023segment}
+Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland,
+Laura Gustafson, Tete Xiao, Spencer Whitehead, Alexander C. Berg,
+Wan-Yen Lo, Piotr Dollár, and Ross Girshick.
+\newblock Segment Anything.
+\newblock In \textit{Proceedings of the IEEE/CVF International Conference on
+Computer Vision (ICCV)}, pages 4015--4026, 2023.
+\end{thebibliography}
+
+\end{document}
