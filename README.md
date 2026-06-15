@@ -1,6 +1,6 @@
-# SAM CPU Assignment
+# SAM Assignment
 
-This folder contains a small CPU-only workflow for the Segment Anything assignment.
+This folder contains a small workflow for the Segment Anything assignment.
 It uses the official SAM implementation with the ViT-B checkpoint.
 
 ## Project Layout
